@@ -5,12 +5,15 @@ on:
     tags:
       - "v*"
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,6 +27,24 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --skip=publish
+
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/gh-attach_checksums.txt
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/gh-attach_checksums.txt
+
+      # Binaries are built as dist/<target>/gh-attach[.exe]; copy them to their asset names.
+      - name: Publish release
+        shell: bash
+        run: |
+          mkdir release
+          jq -r '.[] | select(.type == "Checksum" or .extra.Format == "binary") | "\(.path)\t\(.name)"' dist/artifacts.json |
+            while IFS=$'\t' read -r path name; do cp "$path" "release/$name"; done
+          (cd release && sha256sum --check --strict gh-attach_checksums.txt)
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file dist/CHANGELOG.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

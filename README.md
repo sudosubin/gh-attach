@@ -161,6 +161,14 @@ browsers:
 - It finalizes each user-attachments asset and prints the results as URLs or formatted output via `--json`.
 - Downloads prefer an explicit authentication source, then the active `gh` token, then matching browser cookies.
 
+## Verifying Releases
+
+Binaries released after v0.5.1 include [build provenance attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations):
+
+```sh
+gh attestation verify gh-attach-darwin-arm64 -R sudosubin/gh-attach
+```
+
 ## Development
 
 ```sh
