@@ -31,22 +31,6 @@ gh extension install sudosubin/gh-attach
 gh attach ./image.png -R owner/repo
 ```
 
-### Verifying release binaries
-
-Releases after v0.5.1 ship with [build provenance attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations). `gh extension install` does not check them, so verify a downloaded binary yourself:
-
-```sh
-gh release download vX.Y.Z -R sudosubin/gh-attach -p gh-attach-darwin-arm64
-
-gh attestation verify gh-attach-darwin-arm64 \
-  -R sudosubin/gh-attach \
-  --signer-workflow sudosubin/gh-attach/.github/workflows/release.yml \
-  --source-ref refs/tags/vX.Y.Z \
-  --deny-self-hosted-runners
-```
-
-A passing check proves the file was built by this repository's release workflow from that tag. It says nothing about whether the code is free of bugs.
-
 ## Usage
 
 ```sh
@@ -176,6 +160,14 @@ browsers:
 - Using that session cookie, it requests GitHub upload policies (`/upload/policies/assets`) and uploads each file binary.
 - It finalizes each user-attachments asset and prints the results as URLs or formatted output via `--json`.
 - Downloads prefer an explicit authentication source, then the active `gh` token, then matching browser cookies.
+
+## Verifying Releases
+
+Binaries released after v0.5.1 include [build provenance attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations):
+
+```sh
+gh attestation verify gh-attach-darwin-arm64 -R sudosubin/gh-attach
+```
 
 ## Development
 
