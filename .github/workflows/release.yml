@@ -23,24 +23,28 @@ jobs:
         with:
           go-version-file: .go-version
 
-      # Build only. Nothing is published until the artifacts are attested.
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: "~> v2"
           args: release --clean --skip=publish
 
-      - name: Attest release binaries
-        uses: actions/attest@v4
+      - uses: actions/attest@v4
         with:
           subject-checksums: dist/gh-attach_checksums.txt
 
-      - name: Attest checksum file
-        uses: actions/attest@v4
+      - uses: actions/attest@v4
         with:
           subject-path: dist/gh-attach_checksums.txt
 
+      # Binaries are built as dist/<target>/gh-attach[.exe]; copy them to their asset names.
       - name: Publish release
-        run: .github/scripts/publish-release.sh "$GITHUB_REF_NAME"
+        shell: bash
+        run: |
+          mkdir release
+          jq -r '.[] | select(.type == "Checksum" or .extra.Format == "binary") | "\(.path)\t\(.name)"' dist/artifacts.json |
+            while IFS=$'\t' read -r path name; do cp "$path" "release/$name"; done
+          (cd release && sha256sum --check --strict gh-attach_checksums.txt)
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file dist/CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
