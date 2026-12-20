@@ -50,8 +50,16 @@ def log(message, file=None):
 
 
 def remove_tree(path):
+    if not os.path.exists(path):
+        return
+    for root, directories, _files in os.walk(path):
+        os.chmod(root, 0o700)
+        for name in directories:
+            os.chmod(os.path.join(root, name), 0o700)
+
     def make_writable_and_retry(function, target, _exc_info):
         try:
+            os.chmod(os.path.dirname(target), 0o700)
             os.chmod(target, 0o700)
             function(target)
         except FileNotFoundError:
