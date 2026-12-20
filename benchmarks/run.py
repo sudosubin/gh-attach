@@ -49,6 +49,17 @@ def log(message, file=None):
     print(message, file=file if file is not None else sys.stdout, flush=True)
 
 
+def remove_tree(path):
+    def make_writable_and_retry(function, target, _exc_info):
+        try:
+            os.chmod(target, 0o700)
+            function(target)
+        except FileNotFoundError:
+            pass
+
+    shutil.rmtree(str(path), onerror=make_writable_and_retry)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -552,6 +563,7 @@ def run_cell(repo, source_dir, work_root, toolchain, state, dependency_sha, inde
             timeout=1200,
         )
         cold_samples.append(elapsed)
+        remove_tree(cold_cache)
     log("  cold build median: %.3f ms" % (statistics.median(cold_samples) * 1000))
 
     warm_cache = cell_dir / "gocache-warm"
@@ -690,6 +702,9 @@ def run_cell(repo, source_dir, work_root, toolchain, state, dependency_sha, inde
     if state == "after":
         result["verification"] = run_verification(work_root, toolchain, source_copy, cell_dir, warm_env)
     log("  completed %s/%s" % (toolchain["name"], state))
+    # Keep logs for the work root, but release large per-cell caches and binaries.
+    for directory in (cold_cache_root, warm_cache, download_cache, bins, source_copy):
+        remove_tree(directory)
     return result
 
 
@@ -833,7 +848,7 @@ def main():
             if args.keep_work:
                 log("Keeping temporary work root: " + str(work_root))
             else:
-                shutil.rmtree(str(work_root))
+                remove_tree(work_root)
                 log("Removed temporary work root")
         else:
             log("Failure: temporary work root retained at " + str(work_root), file=sys.stderr)
