@@ -4,6 +4,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 MIB = 1024 * 1024
@@ -45,6 +46,25 @@ def cell(data, toolchain, state):
         if candidate["toolchain"] == toolchain and candidate["dependency_state"] == state:
             return candidate
     raise KeyError("missing cell %s/%s" % (toolchain, state))
+
+
+def version_key(entry):
+    text = entry.get("version") or entry.get("name", "")
+    match = re.match(r"^go(\d+)\.(\d+)(?:\.(\d+))?", text)
+    if match is None:
+        return (0, 0, 0)
+    major, minor, patch = match.groups()
+    return (int(major), int(minor), int(patch or 0))
+
+
+def select_production_toolchain(data):
+    latest_stable = [entry for entry in data["toolchains"] if entry.get("latest_stable")]
+    if latest_stable:
+        return latest_stable[0], "latest_stable"
+    stable = [entry for entry in data["toolchains"] if entry.get("stable")]
+    if stable:
+        return max(stable, key=version_key), "newest_stable"
+    return None, None
 
 
 def table(headers, rows):
@@ -230,8 +250,8 @@ def render(data):
     hardware = data["hardware"]
     config = data["configuration"]
     toolchain_names = [entry["name"] for entry in data["toolchains"]]
-    latest_stable = [entry for entry in data["toolchains"] if entry.get("latest_stable")]
-    latest_stable_name = latest_stable[0]["name"] if latest_stable else "the latest stable toolchain"
+    production_record, production_basis = select_production_toolchain(data)
+    production_name = production_record["name"] if production_record else None
     lines = []
     add = lines.append
 
@@ -250,10 +270,28 @@ def render(data):
         )
     )
     add("")
-    add(
-        "%s is the latest stable compiler in this matrix. go1.28rc1 is a pre-release and is not a production stable release."
-        % latest_stable_name
-    )
+    prerelease_records = [entry for entry in data["toolchains"] if not entry.get("stable")]
+    opening = []
+    if production_record is None:
+        opening.append("No stable compiler is present in this matrix.")
+    elif production_basis == "latest_stable":
+        opening.append("%s is the latest stable compiler in this matrix." % production_name)
+    else:
+        opening.append(
+            "No selected compiler is marked latest stable; %s is the newest stable compiler in this matrix."
+            % production_name
+        )
+    if prerelease_records:
+        prerelease_names = ", ".join(entry["name"] for entry in prerelease_records)
+        if len(prerelease_records) == 1:
+            opening.append(
+                "%s is a pre-release and is not a production stable release." % prerelease_names
+            )
+        else:
+            opening.append(
+                "%s are pre-releases and are not production stable releases." % prerelease_names
+            )
+    add(" ".join(opening))
     add("")
 
     add("## Methodology")
@@ -688,43 +726,55 @@ def render(data):
 
     add("## Recommendation")
     add("")
-    stable = cell(data, latest_stable_name, "after")
-    stable_record = next(entry for entry in data["toolchains"] if entry["name"] == latest_stable_name)
-    release_date = stable_record.get("release_date")
-    release_text = " (released %s)" % release_date if release_date else ""
-    add(
-        "Use **%s** for production. It is the latest stable Go release in this comparison%s. On updated dependencies its cold/warm build medians are %s/%s ms, its release binary is %s bytes (%s MiB), and its missing-file median latency is %s ms."
-        % (
-            latest_stable_name,
-            release_text,
-            number(milliseconds(median(stable["build"]["cold"]["time_seconds"]))),
-            number(milliseconds(median(stable["build"]["warm"]["time_seconds"]))),
-            format(stable["binary"]["release"]["bytes"], ","),
-            number(stable["binary"]["release"]["mib"], 6),
-            number(milliseconds(median(stable["runtime"]["missing_file"]["latency_seconds"]))),
-        )
-    )
-    add("")
-    if len(toolchain_names) > 1:
-        reference_name = toolchain_names[0]
-        reference_cell = cell(data, reference_name, "after")
+    stable = None
+    if production_record is not None:
+        stable = cell(data, production_name, "after")
+        release_date = production_record.get("release_date")
+        release_text = " (released %s)" % release_date if release_date else ""
+        if production_basis == "latest_stable":
+            description = "It is the latest stable Go release in this comparison%s." % release_text
+        else:
+            description = (
+                "It is the newest stable Go release in this selection%s; no selected toolchain is marked latest stable in the metadata."
+                % release_text
+            )
         add(
-            "Relative to %s on updated dependencies, %s changes cold build time by %s%% and release size by %+d bytes. The compatibility checks pass on all tested compilers, but the observed regressions above must be weighed before rollout."
+            "Use **%s** for production. %s On updated dependencies its cold/warm build medians are %s/%s ms, its release binary is %s bytes (%s MiB), and its missing-file median latency is %s ms."
             % (
-                reference_name,
-                latest_stable_name,
-                number(
-                    percent_change(
-                        median(reference_cell["build"]["cold"]["time_seconds"]),
-                        median(stable["build"]["cold"]["time_seconds"]),
-                    ),
-                    2,
-                ),
-                stable["binary"]["release"]["bytes"] - reference_cell["binary"]["release"]["bytes"],
+                production_name,
+                description,
+                number(milliseconds(median(stable["build"]["cold"]["time_seconds"]))),
+                number(milliseconds(median(stable["build"]["warm"]["time_seconds"]))),
+                format(stable["binary"]["release"]["bytes"], ","),
+                number(stable["binary"]["release"]["mib"], 6),
+                number(milliseconds(median(stable["runtime"]["missing_file"]["latency_seconds"]))),
             )
         )
         add("")
-    prerelease_records = [entry for entry in data["toolchains"] if not entry.get("stable")]
+        if len(toolchain_names) > 1:
+            reference_name = toolchain_names[0]
+            reference_cell = cell(data, reference_name, "after")
+            add(
+                "Relative to %s on updated dependencies, %s changes cold build time by %s%% and release size by %+d bytes. The compatibility checks pass on all tested compilers, but the observed regressions above must be weighed before rollout."
+                % (
+                    reference_name,
+                    production_name,
+                    number(
+                        percent_change(
+                            median(reference_cell["build"]["cold"]["time_seconds"]),
+                            median(stable["build"]["cold"]["time_seconds"]),
+                        ),
+                        2,
+                    ),
+                    stable["binary"]["release"]["bytes"] - reference_cell["binary"]["release"]["bytes"],
+                )
+            )
+            add("")
+    else:
+        add(
+            "No stable Go toolchain is present in this selection, so there is no production recommendation. Use the selected pre-release toolchain only for forward-compatibility testing."
+        )
+        add("")
     if prerelease_records:
         prerelease_names = ", ".join(entry["name"] for entry in prerelease_records)
         add(

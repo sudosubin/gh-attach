@@ -75,7 +75,7 @@ def parse_args():
         action="append",
         required=True,
         metavar="NAME=/PATH/TO/BIN/GO",
-        help="Toolchain to measure. Repeat for each compiler.",
+        help="Toolchain to measure. Repeat for each compiler. NAME must match the executable's GOVERSION.",
     )
     parser.add_argument("--source-ref", default="HEAD", help="Commit containing the benchmark source")
     parser.add_argument("--baseline-dep-ref", default=DEFAULT_BASELINE, help="Commit for before go.mod/go.sum")
@@ -257,6 +257,31 @@ def common_env(work_root, toolchain, gocache):
     return env
 
 
+def validate_toolchain_records(toolchain_records, archive_metadata):
+    seen_versions = {}
+    for record in toolchain_records:
+        name = record["name"]
+        actual_version = record["version"]
+        metadata = archive_metadata.get(name, {})
+        expected_version = metadata.get("version")
+        if expected_version is not None and actual_version != expected_version:
+            raise RuntimeError(
+                "toolchain %s is %s at %s, but toolchains.json declares %s; fix the --toolchain path"
+                % (name, actual_version, record["path"], expected_version)
+            )
+        if name != actual_version:
+            raise RuntimeError(
+                "toolchain name %s does not match its GOVERSION %s at %s; use the version as the name"
+                % (name, actual_version, record["path"])
+            )
+        if actual_version in seen_versions:
+            raise RuntimeError(
+                "toolchains %s and %s both resolve to %s; pass each compiler only once"
+                % (seen_versions[actual_version], name, actual_version)
+            )
+        seen_versions[actual_version] = name
+
+
 def inspect_toolchain(work_root, toolchain, archive_metadata):
     scratch = work_root / "toolchain-check" / toolchain["name"]
     scratch.mkdir(parents=True, exist_ok=True)
@@ -282,6 +307,7 @@ def inspect_toolchain(work_root, toolchain, archive_metadata):
         "goos": go_env["GOOS"],
         "goarch": go_env["GOARCH"],
         "goroot": go_env["GOROOT"],
+        "executable_sha256": sha256_file(toolchain["path"]),
         "channel": metadata.get("channel", "unknown"),
         "stable": metadata.get("stable"),
         "latest_stable": metadata.get("latest_stable", False),
@@ -747,6 +773,7 @@ def main():
         toolchain_records = [
             inspect_toolchain(work_root, toolchain, archive_metadata) for toolchain in toolchains
         ]
+        validate_toolchain_records(toolchain_records, archive_metadata)
         dependency_records = {}
         for state, ref in (("before", baseline_sha), ("after", updated_sha)):
             go_mod = git_output(repo, ["show", "%s:go.mod" % ref], binary=True)

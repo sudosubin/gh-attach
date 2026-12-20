@@ -49,6 +49,8 @@ python3 benchmarks/report.py \
 
 For an exact replay of the committed result, use the full source and updated-dependency commit SHAs in the result JSON's `reproduction.command` instead of assigning `SOURCE_REF` from the current checkout. A result committed after the source commit has the same go.mod/go.sum as the source commit, but its SHA differs.
 
+Each `--toolchain` name must equal the executable's `GOVERSION`, so a wrong path cannot be reported under another compiler's name. The harness rejects name/version mismatches and duplicate actual compilers before it starts measuring. `report.py` also supports toolchain subsets: without a `latest_stable` record it recommends the newest stable selection, and with no stable selection it omits the production recommendation.
+
 ## What the harness does
 
 1. Resolves all refs to full commit SHAs and extracts the benchmark source once with `git archive`.
