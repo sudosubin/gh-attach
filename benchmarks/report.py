@@ -292,7 +292,7 @@ def render(data):
     )
     add("")
     add(
-        "Timing summaries use population standard deviation. p95 uses linear interpolation at `(n-1)*0.95`. Build and runtime timing can vary with host load; a 5%% threshold is used only to highlight observed timing regressions, not as a significance test."
+        "Timing summaries use population standard deviation. p95 uses linear interpolation at `(n-1)*0.95`. Build and runtime timing can vary with host load; a 5% threshold is used only to highlight observed timing regressions, not as a significance test."
     )
     add("")
     add("### Reproduce")
@@ -689,10 +689,14 @@ def render(data):
     add("## Recommendation")
     add("")
     stable = cell(data, latest_stable_name, "after")
+    stable_record = next(entry for entry in data["toolchains"] if entry["name"] == latest_stable_name)
+    release_date = stable_record.get("release_date")
+    release_text = " (released %s)" % release_date if release_date else ""
     add(
-        "Use **%s** for production. It is the latest stable Go release in this comparison (released 2026-12-04). On updated dependencies its cold/warm build medians are %s/%s ms, its release binary is %s bytes (%s MiB), and its missing-file median latency is %s ms."
+        "Use **%s** for production. It is the latest stable Go release in this comparison%s. On updated dependencies its cold/warm build medians are %s/%s ms, its release binary is %s bytes (%s MiB), and its missing-file median latency is %s ms."
         % (
             latest_stable_name,
+            release_text,
             number(milliseconds(median(stable["build"]["cold"]["time_seconds"]))),
             number(milliseconds(median(stable["build"]["warm"]["time_seconds"]))),
             format(stable["binary"]["release"]["bytes"], ","),
@@ -720,9 +724,13 @@ def render(data):
             )
         )
         add("")
-    add(
-        "go1.28rc1 is useful for forward-compatibility testing, but it is a release candidate. Do not use it for production without explicitly accepting pre-release risk. The synthetic local benchmarks measure this CLI's parsing, multipart streaming, loopback upload flow, startup, and local error path; they do not predict GitHub network latency."
-    )
+    prerelease_records = [entry for entry in data["toolchains"] if not entry.get("stable")]
+    if prerelease_records:
+        prerelease_names = ", ".join(entry["name"] for entry in prerelease_records)
+        add(
+            "%s is useful for forward-compatibility testing, but it is a release candidate. Do not use it for production without explicitly accepting pre-release risk. The synthetic local benchmarks measure this CLI's parsing, multipart streaming, loopback upload flow, startup, and local error path; they do not predict GitHub network latency."
+            % prerelease_names
+        )
     add("")
 
     add("## Caveats")

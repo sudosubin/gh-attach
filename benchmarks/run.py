@@ -219,7 +219,7 @@ def parse_toolchains(specs):
             raise ValueError("--toolchain must have the form NAME=/path/to/bin/go: " + spec)
         name, raw_path = spec.split("=", 1)
         name = name.strip()
-        path = Path(raw_path).expanduser().resolve()
+        path = Path(os.path.abspath(os.path.expanduser(raw_path)))
         if not name or name in seen:
             raise ValueError("toolchain names must be non-empty and unique: " + spec)
         if not path.is_file() or not os.access(str(path), os.X_OK):
