@@ -262,7 +262,18 @@ def validate_toolchain_records(toolchain_records, archive_metadata):
     for record in toolchain_records:
         name = record["name"]
         actual_version = record["version"]
-        metadata = archive_metadata.get(name, {})
+        if name not in archive_metadata:
+            raise RuntimeError(
+                "toolchain %s has no entry in toolchains.json; add its verified archive metadata before benchmarking"
+                % name
+            )
+        metadata = archive_metadata[name]
+        for field in ("archive_url", "archive_sha256"):
+            if not metadata.get(field):
+                raise RuntimeError(
+                    "toolchains.json entry %s is missing %s; add its verified archive metadata before benchmarking"
+                    % (name, field)
+                )
         expected_version = metadata.get("version")
         if expected_version is not None and actual_version != expected_version:
             raise RuntimeError(
